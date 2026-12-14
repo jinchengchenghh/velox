@@ -57,6 +57,9 @@ CudfProjectionOperator::CudfProjectionOperator(
     for (auto column = columns.size(); column-- > 0;) {
       const auto channel = columns[column].channel;
       if (channel == kConstantChannel) {
+        VELOX_CHECK(
+            columns[column].makeScalar != nullptr,
+            "Constant projection column has no scalar factory");
         continue;
       }
       VELOX_CHECK_LT(channel, numInputColumns_);
