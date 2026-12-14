@@ -31,8 +31,7 @@ namespace {
 // Velox type has in the pipeline (veloxToCudfDataType()), so a constant column
 // and an input column never disagree on type. The two differ for INTERVAL DAY
 // TO SECOND, which makeScalarFromConstantExpr() builds as a duration and
-// CudfFromVelox carries as INT64. The sync makes the scalar safe to read from
-// any stream: batches arrive on different streams.
+// CudfFromVelox carries as INT64.
 std::unique_ptr<cudf::scalar> makeColumnTypedScalar(
     const core::ConstantTypedExprPtr& constant,
     memory::MemoryPool* pool,
