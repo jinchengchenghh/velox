@@ -105,7 +105,7 @@ std::vector<std::vector<ProjectionColumn>> makeProjections(
             ProjectionColumn::constant(
                 [type = groupingKeyCudfTypes[i]](auto stream, auto* /*pool*/) {
                   return cudf::make_default_constructed_scalar(
-                      type, stream, get_temp_mr());
+                      type, stream, tempMrs());
                 }));
       } else {
         columns.push_back(ProjectionColumn::field(mapping[i]));
@@ -122,7 +122,7 @@ std::vector<std::vector<ProjectionColumn>> makeProjections(
                   static_cast<int64_t>(groupingSetIndex),
                   true,
                   stream,
-                  get_temp_mr());
+                  tempMrs());
             }));
   }
   return projections;

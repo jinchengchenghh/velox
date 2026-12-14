@@ -138,13 +138,13 @@ RowVectorPtr CudfGroupIdHelper::doGetOutput() {
     if (channel == kConstantChannel) {
       outputColumns.push_back(
           cudf::make_column_from_scalar(
-              *scalars[i], numRows_, stream_, outputMr));
+              *scalars[i], numRows_, stream_, withTempMr(outputMr)));
     } else if (moveInputColumns[i]) {
       outputColumns.push_back(std::move(inputColumns_[channel]));
     } else {
       outputColumns.push_back(
           std::make_unique<cudf::column>(
-              *inputColumns_[channel], stream_, outputMr));
+              *inputColumns_[channel], stream_, withTempMr(outputMr)));
     }
   }
 

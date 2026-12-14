@@ -197,14 +197,13 @@ class ConstantEncodingBenchmark : public velox::test::VectorTestBase {
     readers.reader = factory->createReader(
         std::make_unique<dwio::common::BufferedInput>(
             std::make_shared<InMemoryReadFile>(file<T>(config.nullable)),
-            *pool()),
+            FileIoContext{.pool = pool()}),
         readerOptions);
     dwio::common::RowReaderOptions rowReaderOptions;
     rowReaderOptions.setScanSpec(scanSpec);
     rowReaderOptions.setRequestedType(inputType);
     rowReaderOptions.setEagerFirstStripeLoad(true);
     // Constant chunks take the bulk path only through the non-legacy encodings.
-    rowReaderOptions.setStringDecoderZeroCopy(true);
     rowReaderOptions.setNimbleScanFastPath(scanFastPath);
     readers.rowReader = readers.reader->createRowReader(rowReaderOptions);
     readers.result = BaseVector::create(

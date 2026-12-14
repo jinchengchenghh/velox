@@ -220,7 +220,8 @@ class NullsOnlyReadBenchmark : public velox::test::VectorTestBase {
         dwio::common::getReaderFactory(dwio::common::FileFormat::NIMBLE)
             ->createReader(
                 std::make_unique<dwio::common::BufferedInput>(
-                    std::make_shared<InMemoryReadFile>(file), *pool()),
+                    std::make_shared<InMemoryReadFile>(file),
+                    FileIoContext{.pool = pool()}),
                 readerOptions);
 
     // The stripe loads in the timed loop rather than in createRowReader.
@@ -230,7 +231,6 @@ class NullsOnlyReadBenchmark : public velox::test::VectorTestBase {
     rowReaderOptions.setScanSpec(scanSpec);
     rowReaderOptions.setRequestedType(asRowType(rowType));
     rowReaderOptions.setEagerFirstStripeLoad(false);
-    rowReaderOptions.setStringDecoderZeroCopy(true);
     rowReaderOptions.setNimbleScanFastPath(true);
     rowReaderOptions.setCollectColumnStats(true);
     auto rowReader = reader->createRowReader(rowReaderOptions);
