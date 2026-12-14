@@ -19,13 +19,39 @@
 #include "velox/experimental/cudf/exec/VeloxCudfInterop.h"
 #include "velox/experimental/cudf/expression/AstUtils.h"
 
+#include <cudf/column/column_factories.hpp>
+#include <cudf/copying.hpp>
+#include <cudf/unary.hpp>
+
 namespace facebook::velox::cudf_velox {
 
 namespace {
 
+// Builds the scalar of a constant with the cuDF type that a column of the same
+// Velox type has in the pipeline (veloxToCudfDataType()), so a constant column
+// and an input column never disagree on type. The two differ for INTERVAL DAY
+// TO SECOND, which makeScalarFromConstantExpr() builds as a duration and
+// CudfFromVelox carries as INT64. The sync makes the scalar safe to read from
+// any stream: batches arrive on different streams.
+std::unique_ptr<cudf::scalar> makeColumnTypedScalar(
+    const core::ConstantTypedExprPtr& constant,
+    memory::MemoryPool* pool,
+    cuda::stream_ref stream) {
+  auto scalar =
+      makeScalarFromConstantExpr(constant, pool, std::nullopt, stream);
+  const auto type = veloxToCudfDataType(constant->type());
+  if (scalar->type() != type) {
+    auto column = cudf::make_column_from_scalar(*scalar, 1, stream, tempMrs());
+    column = cudf::cast(column->view(), type, stream, tempMrs());
+    scalar = cudf::get_element(column->view(), 0, stream, tempMrs());
+    stream.sync();
+  }
+  return scalar;
+}
+
 ScalarFactory makeConstantFactory(const core::ConstantTypedExprPtr& constant) {
   return [constant](cuda::stream_ref stream, memory::MemoryPool* pool) {
-    return makeColumnTypedScalarFromConstantExpr(constant, pool, stream);
+    return makeColumnTypedScalar(constant, pool, stream);
   };
 }
 
