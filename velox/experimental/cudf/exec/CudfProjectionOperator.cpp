@@ -83,7 +83,7 @@ void CudfProjectionOperator::doAddInput(RowVectorPtr input) {
   VELOX_CHECK(!hasInput_, "Previous input not fully consumed");
   auto cudfInput = std::dynamic_pointer_cast<CudfVector>(input);
   VELOX_CHECK_NOT_NULL(
-      cudfInput, "{} expects CudfVector input", operatorType());
+      cudfInput, "Expected CudfVector input: {}", operatorType());
 
   // Read before release(), which invalidates the vector.
   numRows_ = static_cast<cudf::size_type>(cudfInput->size());
