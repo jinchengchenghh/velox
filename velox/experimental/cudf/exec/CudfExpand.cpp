@@ -78,11 +78,10 @@ bool CudfExpand::canRunOnGPU(
   // type mapping as an input column, so it cannot disagree with it.
   for (const auto& rowProjections : expandNode.projections()) {
     for (const auto& columnProjection : rowProjections) {
-      const auto constant = core::TypedExprs::asConstant(columnProjection);
-      if (constant == nullptr) {
+      if (!columnProjection->isConstantKind()) {
         continue;
       }
-      const auto& type = constant->type();
+      const auto& type = columnProjection->type();
       if (!type->isPrimitiveType() || !tryVeloxToCudfDataType(type)) {
         if (reason != nullptr) {
           *reason = fmt::format(
