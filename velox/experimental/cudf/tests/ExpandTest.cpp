@@ -46,7 +46,7 @@ class CudfExpandTest : public HiveConnectorTestBase {
       uint64_t inputRows,
       uint64_t inputBatches,
       uint64_t numProjections) {
-    const auto operatorStats = toOperatorStats(task->taskStats());
+    const auto operatorStats = task->taskStats().operatorStats();
     ASSERT_EQ(operatorStats.count("CudfExpand"), 1);
     const auto& stats = operatorStats.at("CudfExpand");
     EXPECT_EQ(stats.inputPositions, inputRows);
@@ -111,7 +111,7 @@ TEST_F(CudfExpandTest, complexConstantFallsBackToCpu) {
                     .copyResults(pool(), task);
   facebook::velox::test::assertEqualVectors(expected, result);
 
-  const auto operatorStats = toOperatorStats(task->taskStats());
+  const auto operatorStats = task->taskStats().operatorStats();
   EXPECT_EQ(operatorStats.count(std::string(OperatorType::kExpand)), 1);
   EXPECT_EQ(operatorStats.count("CudfExpand"), 0);
 }
