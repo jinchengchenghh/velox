@@ -116,14 +116,11 @@ std::vector<std::vector<ProjectionColumn>> makeProjections(
     }
     // Add group_id column (constant BIGINT with current grouping set index)
     columns.push_back(
-        ProjectionColumn::constant(
-            [groupingSetIndex](auto stream, auto* /*pool*/) {
-              return std::make_unique<cudf::numeric_scalar<int64_t>>(
-                  static_cast<int64_t>(groupingSetIndex),
-                  true,
-                  stream,
-                  tempMrs());
-            }));
+        ProjectionColumn::constant([groupingSetIndex](
+                                       auto stream, auto* /*pool*/) {
+          return std::make_unique<cudf::numeric_scalar<int64_t>>(
+              static_cast<int64_t>(groupingSetIndex), true, stream, tempMrs());
+        }));
   }
   return projections;
 }
