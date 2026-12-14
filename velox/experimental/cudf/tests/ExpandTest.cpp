@@ -169,7 +169,8 @@ TEST_F(CudfExpandTest, nullIntervalDayTimeConstant) {
                       .config(cudf_velox::CudfConfig::kCudfEnabled, false)
                       .copyResults(pool());
   auto task = AssertQueryBuilder(plan).assertResults(expected);
-  assertExpandStats(task, 3, 1, 2);
+  assertExpandStats(
+      task, /*inputRows=*/3, /*inputBatches=*/1, /*numProjections=*/2);
 }
 
 TEST_F(CudfExpandTest, groupingSets) {
