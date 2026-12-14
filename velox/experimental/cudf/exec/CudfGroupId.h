@@ -16,16 +16,16 @@
 
 #pragma once
 
-#include "velox/experimental/cudf/exec/CudfProjectionOperator.h"
+#include "velox/experimental/cudf/exec/CudfGroupIdHelper.h"
 
-#include "velox/exec/Operator.h"
+#include "velox/core/PlanNode.h"
 
 namespace facebook::velox::cudf_velox {
 
 /// GPU implementation of the GroupId operator for GROUPING SETS, CUBE, and
 /// ROLLUP operations. Takes a single input batch and produces N output batches
 /// (one per grouping set).
-class CudfGroupId : public CudfProjectionOperator {
+class CudfGroupId : public CudfGroupIdHelper {
  public:
   CudfGroupId(
       int32_t operatorId,

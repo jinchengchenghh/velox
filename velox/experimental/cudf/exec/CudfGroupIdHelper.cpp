@@ -14,23 +14,25 @@
  * limitations under the License.
  */
 
-#include "velox/experimental/cudf/exec/CudfProjectionOperator.h"
+#include "velox/experimental/cudf/CudfNoDefaults.h"
+#include "velox/experimental/cudf/exec/CudfGroupIdHelper.h"
 #include "velox/experimental/cudf/exec/GpuResources.h"
 #include "velox/experimental/cudf/vector/CudfVector.h"
 
+#include "velox/common/base/Exceptions.h"
+
 #include <cudf/column/column_factories.hpp>
+#include <cudf/table/table.hpp>
 
 namespace facebook::velox::cudf_velox {
 
-CudfProjectionOperator::CudfProjectionOperator(
+CudfGroupIdHelper::CudfGroupIdHelper(
     int32_t operatorId,
     exec::DriverCtx* driverCtx,
     RowTypePtr outputType,
     const core::PlanNodeId& planNodeId,
     const std::string& operatorName,
     std::optional<nvtx3::color> color,
-    NvtxMethodFlag nvtxMethods,
-    std::optional<std::shared_ptr<const core::PlanNode>> planNode,
     std::vector<std::vector<ProjectionColumn>> projections,
     size_t numInputColumns)
     : CudfOperatorBase(
@@ -40,9 +42,10 @@ CudfProjectionOperator::CudfProjectionOperator(
           planNodeId,
           operatorName,
           color,
-          nvtxMethods,
+          NvtxMethodFlag::kAddInput | NvtxMethodFlag::kGetOutput |
+              NvtxMethodFlag::kClose,
           std::nullopt,
-          std::move(planNode)),
+          std::nullopt),
       projections_(std::move(projections)),
       numInputColumns_(numInputColumns) {
   VELOX_CHECK(!projections_.empty());
@@ -53,6 +56,7 @@ CudfProjectionOperator::CudfProjectionOperator(
   std::vector<bool> seenChannels(numInputColumns_, false);
   for (auto projection = projections_.size(); projection-- > 0;) {
     const auto& columns = projections_[projection];
+    VELOX_CHECK_EQ(columns.size(), outputType_->size());
     moveInputColumns_[projection].assign(columns.size(), false);
     for (auto column = columns.size(); column-- > 0;) {
       const auto channel = columns[column].channel;
@@ -69,17 +73,22 @@ CudfProjectionOperator::CudfProjectionOperator(
       }
     }
   }
+  for (column_index_t channel = 0; channel < numInputColumns_; ++channel) {
+    if (!seenChannels[channel]) {
+      unusedChannels_.push_back(channel);
+    }
+  }
 }
 
-bool CudfProjectionOperator::needsInput() const {
+bool CudfGroupIdHelper::needsInput() const {
   return !noMoreInput_ && !hasInput_;
 }
 
-bool CudfProjectionOperator::isFinished() {
+bool CudfGroupIdHelper::isFinished() {
   return noMoreInput_ && !hasInput_;
 }
 
-void CudfProjectionOperator::doAddInput(RowVectorPtr input) {
+void CudfGroupIdHelper::doAddInput(RowVectorPtr input) {
   VELOX_CHECK(!hasInput_, "Previous input not fully consumed");
   auto cudfInput = std::dynamic_pointer_cast<CudfVector>(input);
   VELOX_CHECK_NOT_NULL(
@@ -90,32 +99,24 @@ void CudfProjectionOperator::doAddInput(RowVectorPtr input) {
   stream_ = cudfInput->stream();
   inputColumns_ = cudfInput->release()->release();
   VELOX_CHECK_EQ(inputColumns_.size(), numInputColumns_);
+  // No projection reads these, so do not hold them until the last projection.
+  for (const auto channel : unusedChannels_) {
+    inputColumns_[channel].reset();
+  }
   hasInput_ = true;
 }
 
-RowVectorPtr CudfProjectionOperator::doGetOutput() {
+RowVectorPtr CudfGroupIdHelper::doGetOutput() {
   if (!hasInput_) {
     return nullptr;
   }
 
   const auto outputMr = get_output_mr();
-  if (projectionIndex_ == 0) {
-    scalars_.clear();
-    scalars_.reserve(projections_.size());
-    for (const auto& columns : projections_) {
-      auto& scalars = scalars_.emplace_back();
-      scalars.reserve(columns.size());
-      for (const auto& column : columns) {
-        scalars.push_back(
-            column.makeScalar ? column.makeScalar(stream_, pool()) : nullptr);
-      }
-    }
-  }
-
   const auto& columns = projections_[projectionIndex_];
   const auto& moveInputColumns = moveInputColumns_[projectionIndex_];
-  const auto& scalars = scalars_[projectionIndex_];
 
+  // Built per output, on the input's stream, and freed when this call returns.
+  // The scalar is then allocated, read and freed on the same stream.
   std::vector<std::unique_ptr<cudf::column>> outputColumns;
   outputColumns.reserve(columns.size());
   // TODO: Avoid deep copies by letting the output reference the input columns,
@@ -123,9 +124,9 @@ RowVectorPtr CudfProjectionOperator::doGetOutput() {
   for (size_t i = 0; i < columns.size(); ++i) {
     const auto channel = columns[i].channel;
     if (channel == kConstantChannel) {
+      const auto scalar = columns[i].makeScalar(stream_, pool());
       outputColumns.push_back(
-          cudf::make_column_from_scalar(
-              *scalars[i], numRows_, stream_, outputMr));
+          cudf::make_column_from_scalar(*scalar, numRows_, stream_, outputMr));
     } else if (moveInputColumns[i]) {
       outputColumns.push_back(std::move(inputColumns_[channel]));
     } else {
@@ -138,7 +139,6 @@ RowVectorPtr CudfProjectionOperator::doGetOutput() {
   if (++projectionIndex_ == projections_.size()) {
     projectionIndex_ = 0;
     inputColumns_.clear();
-    scalars_.clear();
     hasInput_ = false;
   }
 
@@ -147,10 +147,9 @@ RowVectorPtr CudfProjectionOperator::doGetOutput() {
       pool(), outputType_, numRows_, std::move(outputTable), stream_);
 }
 
-void CudfProjectionOperator::doClose() {
+void CudfGroupIdHelper::doClose() {
   Operator::close();
   inputColumns_.clear();
-  scalars_.clear();
 }
 
 } // namespace facebook::velox::cudf_velox

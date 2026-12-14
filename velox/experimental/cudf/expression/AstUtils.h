@@ -18,6 +18,7 @@
 #include "velox/experimental/cudf/CudfConfig.h"
 #include "velox/experimental/cudf/CudfNoDefaults.h"
 #include "velox/experimental/cudf/exec/GpuResources.h"
+#include "velox/experimental/cudf/exec/VeloxCudfInterop.h"
 
 #include "velox/core/Expressions.h"
 #include "velox/type/Timestamp.h"
@@ -28,9 +29,12 @@
 #include "velox/vector/VectorTypeUtils.h"
 
 #include <cudf/ast/expressions.hpp>
+#include <cudf/column/column_factories.hpp>
+#include <cudf/copying.hpp>
 #include <cudf/fixed_point/fixed_point.hpp>
 #include <cudf/scalar/scalar.hpp>
 #include <cudf/types.hpp>
+#include <cudf/unary.hpp>
 #include <cudf/utilities/default_stream.hpp>
 #include <cudf/utilities/traits.hpp>
 #include <cudf/utilities/type_dispatcher.hpp>
@@ -302,6 +306,28 @@ inline std::unique_ptr<cudf::scalar> makeScalarFromConstantExpr(
       pool,
       toType,
       stream);
+}
+
+// Builds the scalar of a constant expression with the cuDF type that a column
+// of the same Velox type has in the pipeline (veloxToCudfDataType()), so a
+// constant column and an input column never disagree on type. The two differ
+// for INTERVAL DAY TO SECOND, which makeScalarFromConstantExpr() builds as a
+// duration and CudfFromVelox carries as INT64. Only primitive types are
+// supported. The returned scalar is ready to be read from any stream.
+inline std::unique_ptr<cudf::scalar> makeColumnTypedScalarFromConstantExpr(
+    const core::TypedExprPtr& expr,
+    memory::MemoryPool* pool,
+    cuda::stream_ref stream = getDefaultStreamForCurrentThread()) {
+  auto scalar = makeScalarFromConstantExpr(expr, pool, std::nullopt, stream);
+  const auto type = veloxToCudfDataType(expr->type());
+  if (scalar->type() != type) {
+    auto mr = get_temp_mr();
+    auto column = cudf::make_column_from_scalar(*scalar, 1, stream, mr);
+    column = cudf::cast(column->view(), type, stream, mr);
+    scalar = cudf::get_element(column->view(), 0, stream, mr);
+    stream.sync();
+  }
+  return scalar;
 }
 
 // Returns the constant VARCHAR value of expr, or nullopt if expr is not a

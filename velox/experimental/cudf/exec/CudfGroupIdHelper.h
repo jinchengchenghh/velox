@@ -16,18 +16,13 @@
 
 #pragma once
 
-#include "velox/experimental/cudf/CudfNoDefaults.h"
 #include "velox/experimental/cudf/exec/CudfOperator.h"
 
-#include "velox/common/base/Exceptions.h"
 #include "velox/type/Type.h"
 
 #include <cudf/column/column.hpp>
 #include <cudf/scalar/scalar.hpp>
-#include <cudf/table/table.hpp>
 #include <cudf/types.hpp>
-
-#include <rmm/resource_ref.hpp>
 
 #include <cuda/stream>
 
@@ -68,19 +63,17 @@ struct ProjectionColumn {
 ///
 /// An input column is copied for every use except its last across all
 /// projections, where it is moved into the output.
-class CudfProjectionOperator : public CudfOperatorBase {
+class CudfGroupIdHelper : public CudfOperatorBase {
  public:
   /// 'projections' lists the output columns of each projection.
   /// 'numInputColumns' is the width of every input batch.
-  CudfProjectionOperator(
+  CudfGroupIdHelper(
       int32_t operatorId,
       exec::DriverCtx* driverCtx,
       RowTypePtr outputType,
       const core::PlanNodeId& planNodeId,
       const std::string& operatorName,
       std::optional<nvtx3::color> color,
-      NvtxMethodFlag nvtxMethods,
-      std::optional<std::shared_ptr<const core::PlanNode>> planNode,
       std::vector<std::vector<ProjectionColumn>> projections,
       size_t numInputColumns);
 
@@ -112,13 +105,11 @@ class CudfProjectionOperator : public CudfOperatorBase {
   // projections.
   std::vector<std::vector<bool>> moveInputColumns_;
 
-  // Scalars built from the constants for the current input, on its stream.
-  // Input batches may come from different streams, so they are not reused
-  // across batches. Null for input channels.
-  std::vector<std::vector<std::unique_ptr<cudf::scalar>>> scalars_;
-
   // Columns of the current input, released from its table.
   std::vector<std::unique_ptr<cudf::column>> inputColumns_;
+
+  // Input channels that no projection references. Released with the input.
+  std::vector<column_index_t> unusedChannels_;
 
   // Signals pending input separately from 'inputColumns_', which is empty for
   // a zero-column input.
@@ -130,7 +121,7 @@ class CudfProjectionOperator : public CudfOperatorBase {
   // Stream of the current input, used for all its outputs.
   cuda::stream_ref stream_{cudaStream_t{cudaStreamDefault}};
 
-  // Index of the projection 'next' outputs.
+  // Index of the projection the next doGetOutput() call emits.
   size_t projectionIndex_{0};
 };
 

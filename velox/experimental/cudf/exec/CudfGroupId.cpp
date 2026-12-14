@@ -16,15 +16,10 @@
 
 #include "velox/experimental/cudf/CudfNoDefaults.h"
 #include "velox/experimental/cudf/exec/CudfGroupId.h"
-#include "velox/experimental/cudf/exec/CudfProjectionOperator.h"
-#include "velox/experimental/cudf/exec/GpuResources.h"
 #include "velox/experimental/cudf/exec/VeloxCudfInterop.h"
-#include "velox/experimental/cudf/vector/CudfVector.h"
 
-#include <cudf/column/column_factories.hpp>
 #include <cudf/scalar/scalar.hpp>
 #include <cudf/scalar/scalar_factories.hpp>
-#include <cudf/table/table.hpp>
 
 #include <limits>
 
@@ -139,15 +134,13 @@ CudfGroupId::CudfGroupId(
     int32_t operatorId,
     exec::DriverCtx* driverCtx,
     const std::shared_ptr<const core::GroupIdNode>& groupIdNode)
-    : CudfProjectionOperator(
+    : CudfGroupIdHelper(
           operatorId,
           driverCtx,
           groupIdNode->outputType(),
           groupIdNode->id(),
           "CudfGroupId",
           nvtx3::rgb{128, 0, 128}, // Purple
-          NvtxMethodFlag::kAddInput | NvtxMethodFlag::kGetOutput,
-          groupIdNode,
           makeProjections(groupIdNode),
           groupIdNode->sources()[0]->outputType()->size()) {}
 

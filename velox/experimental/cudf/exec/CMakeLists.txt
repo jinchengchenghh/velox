@@ -24,6 +24,7 @@ add_library(
   CudfExpand.cpp
   CudfFilterProject.cpp
   CudfGroupId.cpp
+  CudfGroupIdHelper.cpp
   CudfGroupby.cpp
   CudfHashJoin.cpp
   CudfJoin.cpp
@@ -34,7 +35,6 @@ add_library(
   CudfMarkDistinct.cpp
   CudfNestedLoopJoin.cpp
   CudfOrderBy.cpp
-  CudfProjectionOperator.cpp
   CudfReduce.cpp
   CudfTopN.cpp
   CudfTopNRowNumber.cpp

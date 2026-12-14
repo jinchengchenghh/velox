@@ -116,10 +116,10 @@ TEST_F(CudfExpandTest, complexConstantFallsBackToCpu) {
   EXPECT_EQ(operatorStats.count("CudfExpand"), 0);
 }
 
-// A non-null INTERVAL DAY TO SECOND constant becomes a duration column in cuDF,
-// while the same column from CudfFromVelox is INT64, so Expand must stay on
-// the CPU.
-TEST_F(CudfExpandTest, intervalDayTimeConstantFallsBackToCpu) {
+// A non-null INTERVAL DAY TO SECOND constant is cast to the INT64 column type
+// that the same column from CudfFromVelox has, so the column keeps one type
+// across projections and Expand stays on the GPU.
+TEST_F(CudfExpandTest, intervalDayTimeConstant) {
   auto input = makeRowVector({"k"}, {makeFlatVector<int64_t>({1, 2, 3})});
   auto source = PlanBuilder().values({input}).planNode();
   std::vector<std::vector<core::TypedExprPtr>> projections(2);
@@ -139,14 +139,12 @@ TEST_F(CudfExpandTest, intervalDayTimeConstantFallsBackToCpu) {
       std::vector<std::string>{"k", "interval"},
       source);
 
-  std::shared_ptr<Task> task;
-  AssertQueryBuilder(plan)
-      .config(cudf_velox::CudfConfig::kCudfAllowCpuFallback, true)
-      .copyResults(pool(), task);
-
-  const auto operatorStats = toOperatorStats(task->taskStats());
-  EXPECT_EQ(operatorStats.count(std::string(OperatorType::kExpand)), 1);
-  EXPECT_EQ(operatorStats.count("CudfExpand"), 0);
+  auto expected = AssertQueryBuilder(plan)
+                      .config(cudf_velox::CudfConfig::kCudfEnabled, false)
+                      .copyResults(pool());
+  auto task = AssertQueryBuilder(plan).assertResults(expected);
+  assertExpandStats(
+      task, /*inputRows=*/3, /*inputBatches=*/1, /*numProjections=*/2);
 }
 
 // A null INTERVAL DAY TO SECOND constant takes its cuDF type from the type
@@ -268,22 +266,6 @@ TEST_F(CudfExpandTest, countDistinct) {
   assertQuery(plan, "SELECT count(distinct a), count(distinct b) FROM tmp");
 }
 
-TEST_F(CudfExpandTest, duplicateColumnProjection) {
-  // Test case where the same input column is projected to multiple output
-  // columns
-  auto data = makeRowVectorData(100);
-
-  createDuckDbTable({data});
-
-  // Project k1 to both output columns c1 and c2
-  auto plan = PlanBuilder()
-                  .values({data})
-                  .expand({{"k1 as c1", "k1 as c2", "a", "b", "0 as gid"}})
-                  .planNode();
-
-  assertQuery(plan, "SELECT k1 as c1, k1 as c2, a, b, 0 as gid FROM tmp");
-}
-
 // Exercises the per-batch projection cycle, including moving columns out of
 // each batch on its last projection while a column is also projected twice.
 TEST_F(CudfExpandTest, multipleBatches) {
@@ -308,7 +290,8 @@ TEST_F(CudfExpandTest, multipleBatches) {
                       "SELECT k1, k1, a, 0 FROM tmp "
                       "UNION ALL SELECT k2, null, a, 1 FROM tmp "
                       "UNION ALL SELECT null, k1, a, 2 FROM tmp");
-  assertExpandStats(task, 600, 3, 3);
+  assertExpandStats(
+      task, /*inputRows=*/600, /*inputBatches=*/3, /*numProjections=*/3);
 }
 
 TEST_F(CudfExpandTest, nullableDuplicateColumnsOnLastProjection) {
@@ -339,7 +322,8 @@ TEST_F(CudfExpandTest, nullableDuplicateColumnsOnLastProjection) {
       plan,
       "SELECT a, null::bigint, b, null::varchar, 0 FROM tmp "
       "UNION ALL SELECT a, a, b, b, 1 FROM tmp");
-  assertExpandStats(task, 4, 1, 2);
+  assertExpandStats(
+      task, /*inputRows=*/4, /*inputBatches=*/1, /*numProjections=*/2);
 }
 
 TEST_F(CudfExpandTest, supportedConstantTypes) {
@@ -352,6 +336,7 @@ TEST_F(CudfExpandTest, supportedConstantTypes) {
        "real",
        "double",
        "varchar",
+       "varbinary",
        "date",
        "timestamp",
        "decimal64",
@@ -365,6 +350,7 @@ TEST_F(CudfExpandTest, supportedConstantTypes) {
        makeFlatVector<double>({-1'234.5}),
        makeFlatVector<std::string>(
            {"a constant longer than inline StringView storage"}),
+       makeFlatVector<std::string>({"a binary constant"}, VARBINARY()),
        makeFlatVector<int32_t>({DATE()->toDays("2026-10-08")}, DATE()),
        makeFlatVector<Timestamp>({Timestamp(1'234'567'890, 123'456'789)}),
        makeFlatVector<int64_t>({12'345}, DECIMAL(10, 2)),
@@ -396,5 +382,6 @@ TEST_F(CudfExpandTest, supportedConstantTypes) {
                       .config(cudf_velox::CudfConfig::kCudfEnabled, false)
                       .copyResults(pool());
   auto task = AssertQueryBuilder(plan).assertResults(expected);
-  assertExpandStats(task, 3, 1, 2);
+  assertExpandStats(
+      task, /*inputRows=*/3, /*inputBatches=*/1, /*numProjections=*/2);
 }
