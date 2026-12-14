@@ -348,10 +348,9 @@ inline std::unique_ptr<cudf::scalar> makeColumnTypedScalarFromConstantExpr(
   auto scalar = makeScalarFromConstantExpr(expr, pool, std::nullopt, stream);
   const auto type = veloxToCudfDataType(expr->type());
   if (scalar->type() != type) {
-    auto mr = get_temp_mr();
-    auto column = cudf::make_column_from_scalar(*scalar, 1, stream, mr);
-    column = cudf::cast(column->view(), type, stream, mr);
-    scalar = cudf::get_element(column->view(), 0, stream, mr);
+    auto column = cudf::make_column_from_scalar(*scalar, 1, stream, tempMrs());
+    column = cudf::cast(column->view(), type, stream, tempMrs());
+    scalar = cudf::get_element(column->view(), 0, stream, tempMrs());
     stream.sync();
   }
   return scalar;
