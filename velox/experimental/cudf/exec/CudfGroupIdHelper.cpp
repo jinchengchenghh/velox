@@ -115,8 +115,20 @@ RowVectorPtr CudfGroupIdHelper::doGetOutput() {
   const auto& columns = projections_[projectionIndex_];
   const auto& moveInputColumns = moveInputColumns_[projectionIndex_];
 
-  // Built per output, on the input's stream, and freed when this call returns.
-  // The scalar is then allocated, read and freed on the same stream.
+  if (scalars_.empty()) {
+    scalarStream_ = stream_;
+    scalars_.reserve(projections_.size());
+    for (const auto& projection : projections_) {
+      auto& scalars = scalars_.emplace_back();
+      scalars.reserve(projection.size());
+      for (const auto& column : projection) {
+        scalars.push_back(
+            column.makeScalar ? column.makeScalar(stream_, pool()) : nullptr);
+      }
+    }
+  }
+  const auto& scalars = scalars_[projectionIndex_];
+
   std::vector<std::unique_ptr<cudf::column>> outputColumns;
   outputColumns.reserve(columns.size());
   // TODO: Avoid deep copies by letting the output reference the input columns,
@@ -124,9 +136,9 @@ RowVectorPtr CudfGroupIdHelper::doGetOutput() {
   for (size_t i = 0; i < columns.size(); ++i) {
     const auto channel = columns[i].channel;
     if (channel == kConstantChannel) {
-      const auto scalar = columns[i].makeScalar(stream_, pool());
       outputColumns.push_back(
-          cudf::make_column_from_scalar(*scalar, numRows_, stream_, outputMr));
+          cudf::make_column_from_scalar(
+              *scalars[i], numRows_, stream_, outputMr));
     } else if (moveInputColumns[i]) {
       outputColumns.push_back(std::move(inputColumns_[channel]));
     } else {
@@ -135,6 +147,8 @@ RowVectorPtr CudfGroupIdHelper::doGetOutput() {
               *inputColumns_[channel], stream_, outputMr));
     }
   }
+
+  recordScalarReads();
 
   if (++projectionIndex_ == projections_.size()) {
     projectionIndex_ = 0;
@@ -147,9 +161,28 @@ RowVectorPtr CudfGroupIdHelper::doGetOutput() {
       pool(), outputType_, numRows_, std::move(outputTable), stream_);
 }
 
+void CudfGroupIdHelper::recordScalarReads() {
+  // Same stream: the free is already ordered after the reads.
+  if (stream_.get() == scalarStream_->get()) {
+    return;
+  }
+  // 'scalars_' are allocated on 'scalarStream_', so their free is stream-
+  // ordered there regardless of which batch's stream read them. Recording the
+  // completion of this batch's reads and making 'scalarStream_' wait for it
+  // keeps the free behind every read. See
+  // CudfNestedLoopJoinProbe::recordReadCompletion().
+  if (!cudaEvent_) {
+    cudaEvent_ = std::make_unique<CudaEvent>();
+  }
+  cudaEvent_->recordFrom(stream_).waitOn(*scalarStream_);
+}
+
 void CudfGroupIdHelper::doClose() {
   Operator::close();
   inputColumns_.clear();
+  // No explicit sync: every read already made 'scalarStream_' wait for it, and
+  // the free of 'scalars_' is enqueued on 'scalarStream_'.
+  scalars_.clear();
 }
 
 } // namespace facebook::velox::cudf_velox
