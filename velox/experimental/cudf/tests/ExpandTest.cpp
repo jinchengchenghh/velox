@@ -116,9 +116,7 @@ TEST_F(CudfExpandTest, complexConstantFallsBackToCpu) {
   EXPECT_EQ(operatorStats.count("CudfExpand"), 0);
 }
 
-// A non-null INTERVAL DAY TO SECOND constant is cast to the INT64 column type
-// that the same column from CudfFromVelox has, so the column keeps one type
-// across projections and Expand stays on the GPU.
+// INTERVAL DAY TO SECOND constants run on the GPU and match the CPU result.
 TEST_F(CudfExpandTest, intervalDayTimeConstant) {
   auto input = makeRowVector({"k"}, {makeFlatVector<int64_t>({1, 2, 3})});
   auto source = PlanBuilder().values({input}).planNode();
