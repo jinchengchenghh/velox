@@ -30,6 +30,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 namespace facebook::velox::cudf_velox {
@@ -106,17 +107,14 @@ class CudfGroupIdHelper : public CudfOperatorBase {
   // projections.
   std::vector<std::vector<bool>> moveInputColumns_;
 
-  // Constants, one list per projection (null for input channels). Built once
-  // on 'scalarStream_' and freed there; recordScalarReads() orders that free
-  // after reads on other streams.
-  std::vector<std::vector<std::unique_ptr<cudf::scalar>>> scalars_;
-
-  // Stream 'scalars_' was built on.
-  std::optional<cuda::stream_ref> scalarStream_;
-
-  // Records the reads of 'scalars_' made on 'stream_', so that 'scalarStream_'
-  // does not free them before those reads complete.
-  std::unique_ptr<CudaEvent> cudaEvent_;
+  // Constants, one list per projection (null for input channels), per stream
+  // of the input batches. A set is built on its stream the first time a batch
+  // arrives on that stream, read only by batches on that stream, and freed on
+  // it, so no cross-stream ordering is needed.
+  std::unordered_map<
+      cudaStream_t,
+      std::vector<std::vector<std::unique_ptr<cudf::scalar>>>>
+      scalars_;
 
   // Columns of the current input, released from its table.
   std::vector<std::unique_ptr<cudf::column>> inputColumns_;
@@ -133,10 +131,6 @@ class CudfGroupIdHelper : public CudfOperatorBase {
 
   // Stream of the current input, used for all its outputs.
   cuda::stream_ref stream_{cudaStream_t{cudaStreamDefault}};
-
-  // Makes 'scalarStream_' wait for the reads of 'scalars_' enqueued on
-  // 'stream_'. Call after the last read in a doGetOutput().
-  void recordScalarReads();
 
   // Index of the projection the next doGetOutput() call emits.
   size_t projectionIndex_{0};

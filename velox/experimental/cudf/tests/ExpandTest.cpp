@@ -292,6 +292,31 @@ TEST_F(CudfExpandTest, multipleBatches) {
       task, /*inputRows=*/600, /*inputBatches=*/3, /*numProjections=*/3);
 }
 
+// Batches with no columns still produce one output per projection.
+TEST_F(CudfExpandTest, zeroColumnInput) {
+  std::vector<RowVectorPtr> data{
+      makeRowVector({makeFlatVector<int64_t>({1, 2, 3})}),
+      makeRowVector({makeFlatVector<int64_t>({4, 5, 6, 7, 8})}),
+      makeRowVector({makeFlatVector<int64_t>({9, 10})}),
+  };
+
+  createDuckDbTable(data);
+
+  auto plan = PlanBuilder()
+                  .values(data)
+                  .project({})
+                  .expand({{"0 as gid"}, {"1"}})
+                  .planNode();
+
+  // Each Values batch reaches the GPU on its own.
+  auto task =
+      AssertQueryBuilder(plan, duckDbQueryRunner_)
+          .config(cudf_velox::CudfFromVelox::kGpuBatchSizeRows, "1")
+          .assertResults("SELECT 0 FROM tmp UNION ALL SELECT 1 FROM tmp");
+  assertExpandStats(
+      task, /*inputRows=*/10, /*inputBatches=*/3, /*numProjections=*/2);
+}
+
 TEST_F(CudfExpandTest, nullableDuplicateColumnsOnLastProjection) {
   auto data = makeRowVector(
       {"a", "b"},
