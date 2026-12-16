@@ -106,11 +106,9 @@ class CudfGroupIdHelper : public CudfOperatorBase {
   // projections.
   std::vector<std::vector<bool>> moveInputColumns_;
 
-  // Scalars built from the constants, one list per projection, null for input
-  // channels. Built once for the first input and shared by every later one.
-  // They are allocated on 'scalarStream_', so their free is stream-ordered
-  // there too. Every read from another stream is registered through
-  // recordScalarReads() so that the free waits for it.
+  // Constants, one list per projection (null for input channels). Built once
+  // on 'scalarStream_' and freed there; recordScalarReads() orders that free
+  // after reads on other streams.
   std::vector<std::vector<std::unique_ptr<cudf::scalar>>> scalars_;
 
   // Stream 'scalars_' was built on.
