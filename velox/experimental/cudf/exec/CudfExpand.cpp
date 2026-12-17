@@ -27,11 +27,9 @@ namespace facebook::velox::cudf_velox {
 
 namespace {
 
-// Builds the scalar of a constant with the cuDF type that a column of the same
-// Velox type has in the pipeline (veloxToCudfDataType()), so a constant column
-// and an input column never disagree on type. The two differ for INTERVAL DAY
-// TO SECOND, which makeScalarFromConstantExpr() builds as a duration and
-// CudfFromVelox carries as INT64.
+// Builds 'constant' with the cuDF type that input columns of its Velox type
+// have (veloxToCudfDataType()). makeScalarFromConstantExpr() differs only for
+// INTERVAL DAY TO SECOND (duration vs. INT64).
 std::unique_ptr<cudf::scalar> makeColumnTypedScalar(
     const core::ConstantTypedExprPtr& constant,
     memory::MemoryPool* pool,
