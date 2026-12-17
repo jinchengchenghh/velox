@@ -71,7 +71,7 @@ class FlinkCastHooks : public exec::CastHooks {
 
   /// Cuts the fraction of a DECIMAL toward zero when casting to an integer
   /// type.
-  bool truncate() const override {
+  bool truncateDecimalToIntegral() const override {
     return true;
   }
 

@@ -371,10 +371,8 @@ struct Converter<
     return result;
   }
 
-  static constexpr bool kParseStringAsDecimal = TPolicy::parseStringAsDecimal;
-
   static Expected<T> tryCast(std::string_view v) {
-    if constexpr (kParseStringAsDecimal) {
+    if constexpr (TPolicy::parseStringAsDecimal) {
       return convertStringToInt(v);
     } else {
       auto trimmed = trimWhiteSpace(v.data(), v.size());
@@ -383,7 +381,7 @@ struct Converter<
   }
 
   static Expected<T> tryCast(const StringView& v) {
-    if constexpr (kParseStringAsDecimal) {
+    if constexpr (TPolicy::parseStringAsDecimal) {
       return convertStringToInt(std::string_view(v));
     } else {
       auto trimmed = trimWhiteSpace(v.data(), v.size());
@@ -392,7 +390,7 @@ struct Converter<
   }
 
   static Expected<T> tryCast(const std::string& v) {
-    if constexpr (kParseStringAsDecimal) {
+    if constexpr (TPolicy::parseStringAsDecimal) {
       return convertStringToInt(v);
     } else {
       auto trimmed = trimWhiteSpace(v.data(), v.length());
