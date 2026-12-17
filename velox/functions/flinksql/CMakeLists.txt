@@ -15,6 +15,7 @@
 velox_add_library(
   velox_functions_flink_cast
   FlinkCastCallToSpecialForm.cpp
+  FlinkCastHooks.cpp
   HEADERS
   FlinkCastCallToSpecialForm.h
   FlinkCastHooks.h

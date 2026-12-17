@@ -40,30 +40,60 @@ struct PrestoCastPolicy {
   // See issue : https://github.com/facebookincubator/velox/issues/10803
   // Remove when unicode support is added.
   static constexpr bool throwOnUnicode = true;
+  // Reads a string as a decimal number and cuts its fraction when casting
+  // to an integer: '2.5' is 2. Otherwise only digits are accepted.
+  static constexpr bool parseStringAsDecimal = false;
+  // Clamps an out-of-range REAL or DOUBLE to the integer limits and maps
+  // NaN to 0 when casting to an integer. Otherwise the cast fails.
+  static constexpr bool clampToIntegral = false;
 };
 
 struct FlinkCastPolicy {
   static constexpr bool truncate = false;
   static constexpr bool legacyCast = false;
   static constexpr bool throwOnUnicode = true;
+  // Reads a string as a decimal number and cuts its fraction when casting
+  // to an integer: '2.5' is 2. Otherwise only digits are accepted.
+  static constexpr bool parseStringAsDecimal = true;
+  // Clamps an out-of-range REAL or DOUBLE to the integer limits and maps
+  // NaN to 0 when casting to an integer. Otherwise the cast fails.
+  static constexpr bool clampToIntegral = true;
 };
 
 struct SparkCastPolicy {
   static constexpr bool truncate = true;
   static constexpr bool legacyCast = false;
   static constexpr bool throwOnUnicode = false;
+  // Reads a string as a decimal number and cuts its fraction when casting
+  // to an integer: '2.5' is 2. Otherwise only digits are accepted.
+  static constexpr bool parseStringAsDecimal = true;
+  // Clamps an out-of-range REAL or DOUBLE to the integer limits and maps
+  // NaN to 0 when casting to an integer. Otherwise the cast fails.
+  static constexpr bool clampToIntegral = true;
 };
 
 struct SparkAnsiCastPolicy {
   static constexpr bool truncate = false;
   static constexpr bool legacyCast = false;
   static constexpr bool throwOnUnicode = false;
+  // Reads a string as a decimal number and cuts its fraction when casting
+  // to an integer: '2.5' is 2. Otherwise only digits are accepted.
+  static constexpr bool parseStringAsDecimal = false;
+  // Clamps an out-of-range REAL or DOUBLE to the integer limits and maps
+  // NaN to 0 when casting to an integer. Otherwise the cast fails.
+  static constexpr bool clampToIntegral = false;
 };
 
 struct LegacyCastPolicy {
   static constexpr bool truncate = false;
   static constexpr bool legacyCast = true;
   static constexpr bool throwOnUnicode = false;
+  // Reads a string as a decimal number and cuts its fraction when casting
+  // to an integer: '2.5' is 2. Otherwise only digits are accepted.
+  static constexpr bool parseStringAsDecimal = false;
+  // Clamps an out-of-range REAL or DOUBLE to the integer limits and maps
+  // NaN to 0 when casting to an integer. Otherwise the cast fails.
+  static constexpr bool clampToIntegral = false;
 };
 
 template <TypeKind KIND, typename = void, typename TPolicy = PrestoCastPolicy>
@@ -341,10 +371,7 @@ struct Converter<
     return result;
   }
 
-  // Spark and Flink read the string as a decimal number and cut its fraction
-  // ('2.5' is 2); Presto accepts digits only.
-  static constexpr bool kParseStringAsDecimal =
-      TPolicy::truncate || std::is_same_v<TPolicy, FlinkCastPolicy>;
+  static constexpr bool kParseStringAsDecimal = TPolicy::parseStringAsDecimal;
 
   static Expected<T> tryCast(std::string_view v) {
     if constexpr (kParseStringAsDecimal) {
@@ -461,7 +488,8 @@ struct Converter<
  private:
   // Shared implementation for float/double to integral casts.
   //
-  // - Non-ANSI (TPolicy::truncate): out-of-range inputs saturate to the target
+  // - TPolicy::clampToIntegral: out-of-range inputs clamp to the
+  // target
   //   type's min/max and NaN becomes 0, matching Spark's non-ANSI behavior.
   // - ANSI cast / try_cast (SparkAnsiCastPolicy): the truncated value is
   //   range-checked; out-of-range inputs return a UserError, which the cast
@@ -472,8 +500,7 @@ struct Converter<
   //   beyond the double-rounded limit error.
   template <typename FP>
   static Expected<T> tryCastFloatingToIntegral(FP v) {
-    if constexpr (
-        TPolicy::truncate || std::is_same_v<TPolicy, FlinkCastPolicy>) {
+    if constexpr (TPolicy::clampToIntegral) {
       if (std::isnan(v)) {
         return 0;
       }
